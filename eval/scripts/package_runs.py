@@ -13,7 +13,7 @@ in any escaping) and in Claude Code's project-folder slugs (``C--Users-<name>-``
 with ``user``. Nothing else is changed: agent transcripts still include each run's
 tool list and the agent's own messages.
 
-Unzip into eval/results/ to rerun eval.scripts.paper_v2_analysis against the
+Unzip into eval/results/ to rerun eval.scripts.paper_analysis against the
 records.
 """
 from __future__ import annotations
@@ -44,7 +44,7 @@ retrieval/                      retrieval-only results (no agent)
 MANIFEST.sha256                 checksum of every file
 
 Tags and settings are listed in eval/README.md of the repository. Unzip into
-eval/results/ and run `python -m eval.scripts.paper_v2_analysis` to recompute
+eval/results/ and run `python -m eval.scripts.paper_analysis` to recompute
 every number in docs/RESULTS.md.
 
 Local usernames in file paths are replaced with "user"; nothing else is altered.

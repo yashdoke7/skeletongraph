@@ -27,7 +27,7 @@ import subprocess
 import urllib.request
 from pathlib import Path
 
-from eval.scripts.paper_v2_analysis import ROOT, load, norm
+from eval.scripts.paper_analysis import ROOT, load, norm
 
 REPO = Path(__file__).resolve().parents[2]
 DATASETS = REPO / "eval" / "datasets"

@@ -1,6 +1,6 @@
-"""SG's NATIVE agent tools — what makes SG a pipeline, not a bare ranker.
+"""SG's native agent tools used by the focused controlled-loop study.
 
-In the systems comparison (final v2) the SG arm exposes these beyond the shared
+The SG arm exposes these beyond the shared
 edit/submit, so the agent uses SG the way the product actually works:
 
   sg_search   — structural ranked results (heuristic_query)   [already in tools.py]
@@ -11,7 +11,7 @@ edit/submit, so the agent uses SG the way the product actually works:
 
 read_symbol uses stdlib `ast` (SWE-bench is all-Python) so it needs no index.
 expand uses SGEngine's call graph (built once per workspace, cached).
-Wired into the SG arm's tool surface by profiles.py (Phase 2).
+Wired into the SG arm's tool surface by profiles.py.
 """
 
 from __future__ import annotations

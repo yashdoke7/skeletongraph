@@ -1,10 +1,9 @@
-"""Agent tools — identical action space across all arms.
+"""Shared tool implementations for the controlled agent harness.
 
-Every arm gets the same five tools. Only `search_code` dispatches differently:
-its backend is the arm under test. That parity is the experiment's control —
-any difference in outcome is attributable to retrieval, not to tool affordances.
-
-Tool set: search_code, list_files, read_file, edit_file, submit.
+Baselines use search_code, list_files, read_file, edit_file, and submit. The
+focused systems study composes these with arm-specific tools in profiles.py
+(for example SG read_symbol/expand and Graphify graph queries). The executor
+also records a common set of retrieval and trajectory measurements.
 """
 
 from __future__ import annotations
@@ -90,7 +89,7 @@ TOOL_SCHEMAS = [
     },
 ]
 
-# ── extra tool schemas for native pipelines (systems comparison, final v2) ────
+# ── extra tool schemas for native pipelines in the focused study ────────────
 # Composed per-arm by profiles.py; NOT in the baseline set. SG exposes these so
 # the agent fetches functions / follows the call graph instead of reading whole
 # files — the SG pipeline, not a bare ranker.

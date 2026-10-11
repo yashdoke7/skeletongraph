@@ -5,7 +5,7 @@ retriever. This page gives every result with its uncertainty and its caveats; th
 [README](../README.md) gives the short version and [`eval/README.md`](../eval/README.md)
 how to reproduce all of it.
 
-All numbers are computed by `python -m eval.scripts.paper_v2_analysis` from the run
+All numbers are computed by `python -m eval.scripts.paper_analysis` from the run
 records and agent transcripts, and are stored in
 [`eval/results_summary.json`](../eval/results_summary.json).
 

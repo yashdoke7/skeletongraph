@@ -153,11 +153,11 @@ def fig_tail(nat, sg):
     # y in axes fraction so the label can never fall outside the data range
     ax.text(50, 0.55, " median task", transform=ax.get_xaxis_transform(),
             fontsize=7.5, color=MUTED, ha="left", va="center", rotation=90)
-    ax.annotate("curves overlap:\nno saving here", (22, ns[21]),
+    ax.annotate("running means overlap\nin the lower-cost region", (22, ns[21]),
                 textcoords="offset points", xytext=(0, 34), ha="center",
                 fontsize=7.8, color=MUTED,
                 arrowprops=dict(arrowstyle="-", color=BASELINE_AXIS, lw=0.8))
-    ax.annotate("the gap is the saving\n(−42.5% at p95)", (92, (ns[91] + ss[91]) / 2),
+    ax.annotate("mean gap widens in the tail\n(−42.5% at p95)", (92, (ns[91] + ss[91]) / 2),
                 textcoords="offset points", xytext=(-104, 14), ha="left",
                 fontsize=7.8, color=BLUE, fontweight="bold",
                 arrowprops=dict(arrowstyle="-", color=BLUE, lw=0.8))
@@ -166,7 +166,7 @@ def fig_tail(nat, sg):
     ax.set_ylabel("Cost per task (USD)")
     ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"${v:.2f}"))
     ax.set_xlim(1, 100)
-    ax.set_title("Retrieval changes nothing on ordinary tasks;\nit truncates the expensive ones",
+    ax.set_title("Average savings concentrate among high-cost baseline tasks",
                  color=INK, loc="left", pad=8)
     ax.legend(loc="upper left")
     _clean(ax)

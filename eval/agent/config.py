@@ -186,10 +186,11 @@ def impute_extract_cost(input_tokens: float, output_tokens: float) -> float:
 
 
 # ── arms ───────────────────────────────────────────────────────────────────
-# An arm = the retrieval backend the agent's `search_code` tool dispatches to.
-# Every arm gets the IDENTICAL tool set {search_code, list_files, read_file,
-# edit_file, submit}; only search_code's implementation differs. That parity is
-# what isolates SG's contribution.
+# An arm selects the retrieval backend and, for the focused systems study, its
+# tool profile. Baselines use the common search/list/read/edit/submit surface;
+# SG, Graphify, codebase-memory, and Aider expose the arm-specific interfaces
+# defined in profiles.py. Older broad-sweep records predate some native profiles;
+# the frozen run records and transcripts are authoritative for those runs.
 
 @dataclass
 class Arm:

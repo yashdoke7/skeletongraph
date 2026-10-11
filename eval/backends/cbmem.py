@@ -253,7 +253,7 @@ def retrieve(query: str, repo: Path, k: int = 10) -> List[str]:
     return files[:k]
 
 
-# ── NATIVE cbmem agent tools (systems comparison, final v2) ──────────────────
+# ── Native cbmem tools for the focused controlled-loop study ─────────────────
 # These expose cbmem the way it's meant to be used: structured graph search,
 # call-path tracing, function-snippet fetch, and an architecture overview — each
 # returning a pruned subgraph instead of file dumps. Parsing is defensive (cbmem

@@ -61,8 +61,9 @@ answer is below; it is more useful, and less flattering, than a token ratio.
 We ran the same retriever in every setting we could: without an agent, in a controlled
 agent loop on an open-weight model, and inside **Claude Code** (exploratory and lean regimes)
 and **Codex CLI**, on SWE-bench Verified and the decontaminated SWE-rebench —
-**3,433 runs, every patch verified by running the project's tests**, every comparison
-paired by task. The evaluation covers Python repositories.
+**3,433 agent runs, every patch verified by running the project's tests**, plus 500
+agent-free retrieval evaluations, with every agent comparison paired by task. The evaluation
+covers Python repositories.
 
 ### 1. It finds code better than every agent's own search
 
@@ -120,17 +121,18 @@ Across two Claude Code windows three weeks apart—exploratory through 2.1.274 a
 2.1.278, on the same tasks and prompt—the built-in agent went from 10.9 to 4.7 tool turns
 per task, read a fifth as much, ran code
 after editing on 2 tasks instead of 40, and its own first search put the right file first
-on 85 tasks instead of 59. The same SkeletonGraph setup went from saving 93k tokens a task
-to costing 66k. The product release, available tools, account-loaded skills, and possibly
-the served model changed together. We can describe the two regimes, not attribute the break
-to the version number alone.
+on 85 tasks instead of 59. The same retrieval backend, under a leaner integration, went from
+saving 93k tokens a task to costing 66k. The product release, available tools, account-loaded
+skills, integration, and possibly the served model changed together. We can describe the two
+regimes, not attribute the break to the version number alone. That volatility is part of the
+result: the meaningful unit of evaluation is the complete, versioned agent environment.
 
 ### What this means if you use it
 
 - **Expect better first searches, not more solved tasks.** The bottleneck for current
   frontier agents is turning located code into a correct fix, which retrieval does not
   address.
-- **The saving depends on your agent and its version.** It is largest with agents and
+- **The saving depends on the complete agent environment.** It is largest with agents and
   tasks that explore a lot, and it can turn into a small overhead with lean ones.
   Measure it on your own setup.
 - **Integration instructions cost tokens.** On Codex, the shipped integration added 53k
@@ -468,7 +470,7 @@ regenerate without them:
 
 ```bash
 pip install -e ".[all]"
-python -m eval.scripts.make_v2_paper_figures
+python -m eval.scripts.make_submission_figures
 ```
 
 ## License

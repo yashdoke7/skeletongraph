@@ -1,5 +1,4 @@
-"""Strip location-giving cues out of every issue, to test SG under the hardest,
-most realistic condition: a plain description with no traceback and no repro code.
+"""Conservatively strip fenced code and traceback-shaped text from issue text.
 
 WHAT THIS DOES (and does NOT do)
 ---------------------------------
@@ -17,7 +16,7 @@ at code" tasks in the original 100 keep their naming here; this run converts the
 other 78 (17 crash/traceback + 61 repro-snippet) into bare prose.
 
 This is a SYNTHETIC ablation condition, not a naturally-occurring SWE-bench
-subset — label it that way in any report (see project_headline_finding memory).
+subset, and should be labelled that way.
 It makes the task harder for BOTH arms, not just the baseline: a repro snippet
 sometimes carries information a model needs to understand the bug, not only to
 locate it. So this is a fair stress test, not a rigged one.
@@ -34,7 +33,7 @@ import json
 import re
 from pathlib import Path
 
-DEFAULT_IN = "C:/Users/ASUS/Desktop/CS/Projects/swebench-data/swebench_100.jsonl"
+DEFAULT_IN = "eval/datasets/swebench_100.jsonl"
 DEFAULT_OUT = "eval/datasets/swebench_100_prose_stripped.jsonl"
 
 # A short line that exists only to introduce the payload immediately after it

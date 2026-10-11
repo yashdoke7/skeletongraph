@@ -95,20 +95,18 @@ ARM_FUSION = "sg-fusion"  # MCP server pinned to SG_MCP_RETRIEVAL=fusion (3-way 
 # verification in v4) regressed pass@1. Arms removed from ARMS/_SG_ARMS so they
 # can't be accidentally re-run; their result JSONs stay on disk as the
 # experimental record (eval/results/agent/claude_v7/*__sg-fusion-v3/v4__*.json).
-# Full mechanism + transcripts in the project_fusion_cost_diagnosis memory.
+# Full mechanism is preserved in the corresponding records and transcripts.
 # sg-locator: the final planned ablation, run as a genuine product-mode test,
-# not a hopeful product bet (0-for-3 so far: fusion-v2/v3/v4 all regressed —
-# see project_fusion_cost_diagnosis memory). ONE variable vs sg-fusion: the MCP
+# not a product claim (the preceding fusion-v2/v3/v4 diagnostics regressed).
+# ONE variable vs sg-fusion: the MCP
 # handshake exposes ONLY sg_search (SG_MCP_LOCATOR_ONLY=1 on the server, see
 # mcp.py) — sg_expand/sg_get/sg_overview/etc. are absent, not just discouraged.
 # sg_search still always returns file:line-range for every match (unchanged),
 # so the agent has exact coordinates for its OWN native Read; bodies are never
 # inlined regardless of body_top. Deliberately does NOT forbid re-Read/grep and
 # does NOT force verification — v3/v4 already proved that rigidity costs solves.
-# Answers project_headline_finding's open question either way: cheaper median
-# = found a real product lever; not cheaper = proves body delivery earns its
-# keep (kills the "just return pointers" competitor argument) — and possibly
-# cuts the ToolSearch deferred-tool tax as a side effect of the smaller surface.
+# This diagnostic asks whether returning locations without bodies changes cost;
+# it is not part of the paper's primary arm set.
 ARM_LOCATOR = "sg-locator"
 ARM_CBMEM = "cbmem"      # competitor: Codebase-Memory MCP server (tree-sitter knowledge graph)
 ARM_SERENA = "serena"    # competitor: Serena MCP server (LSP-based symbol navigation, 25k stars)
@@ -223,7 +221,7 @@ _SG_APPEND_SYSTEM = (
 
 # sg-locator: deliberately short, and deliberately does NOT forbid re-Read/grep
 # or mandate any verification step — v3/v4 already showed that constraining the
-# agent's own judgment costs solves (see project_fusion_cost_diagnosis memory).
+# agent's own judgment reduced solves in those small diagnostics.
 # This mode's only lever is what the TOOL SURFACE offers (sg_expand/sg_get are
 # literally absent from the MCP handshake — see SG_MCP_LOCATOR_ONLY in mcp.py),
 # so the prompt just needs to explain the one tool that exists, like it would

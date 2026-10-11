@@ -1,15 +1,15 @@
-"""Per-arm tool surfaces + system prompts (systems comparison, final v2).
+"""Per-arm tool surfaces and system prompts used by the focused ReAct study.
 
 The OLD harness gave every arm the identical 5 tools and varied only the
-search_code backend — a controlled retrieval ablation that nerfs the pipelines
-(SG/cbmem/aider) down to a bare ranker. For final v2 we compare SYSTEMS: each
+search_code backend — a controlled retrieval ablation that reduced pipelines
+(SG/cbmem/aider) to a ranker. The focused study compares systems: each
 pipeline exposes the tools that ARE its contribution, holding only the model,
 tasks, and edit/submit/verify substrate common.
 
   baseline (bm25/grep/hybrid/none/…) — search_code/list_files + read_file + edit/submit
   sg     — + read_symbol (fetch one function) + expand (callers/callees)
-  cbmem  — its graph tools (search_graph/trace/snippet/architecture)   [phase 3]
-  aider  — repo-map INJECTED into the prompt, no search tool           [phase 4]
+  cbmem  — its graph tools (search_graph/trace/snippet/architecture)
+  aider  — repo-map injected into the prompt, no search tool
 
 build_profile(arm, repo) -> (tool_schemas, system_prompt).
 Anything not yet natively wired falls back to the baseline profile, so existing

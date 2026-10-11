@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -60,6 +61,38 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import make_dataset  # noqa: E402  (needs the path insert above)
+
+
+def _checkout_state(task: dict) -> tuple[str, str]:
+    """Return (state, detail) for the task's frozen checkout.
+
+    A directory merely existing is not enough for reproducibility: it must be a
+    Git checkout at the recorded base commit and have no tracked or untracked
+    tracked changes (generated retrieval indexes may be untracked). We never delete or reset a
+    mismatching directory; the caller must choose a fresh data root or move it.
+    """
+    repo = Path(task["repo_path"])
+    if not repo.is_dir():
+        return "missing", "directory absent"
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        capture_output=True, text=True,
+    )
+    if head.returncode != 0:
+        return "invalid", "not a Git checkout"
+    actual = head.stdout.strip().lower()
+    expected = str(task["base_commit"]).strip().lower()
+    if actual != expected:
+        return "invalid", f"HEAD {actual[:12]} != frozen base {expected[:12]}"
+    dirty = subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=no"],
+        capture_output=True, text=True,
+    )
+    if dirty.returncode != 0:
+        return "invalid", "git status failed"
+    if dirty.stdout.strip():
+        return "invalid", "checkout has tracked local changes"
+    return "present", actual
 
 
 def _pin_data_root(tasks: list) -> None:
@@ -95,16 +128,32 @@ def main() -> None:
     if args.limit > 0:
         tasks = tasks[:args.limit]
 
-    missing = [t for t in tasks if not Path(t["repo_path"]).is_dir()]
+    states = [(t, *_checkout_state(t)) for t in tasks]
+    missing = [t for t, state, _ in states if state == "missing"]
+    invalid = [(t, detail) for t, state, detail in states if state == "invalid"]
     print(f"{args.dataset.name}: {len(tasks)} tasks, "
-          f"{len(tasks) - len(missing)} present, {len(missing)} missing")
+          f"{len(tasks) - len(missing) - len(invalid)} exact, "
+          f"{len(missing)} missing, {len(invalid)} invalid")
 
     if args.check:
         for t in missing[:20]:
             print(f"  MISSING {t['task_id']}")
         if len(missing) > 20:
             print(f"  ... and {len(missing) - 20} more")
+        for t, detail in invalid[:20]:
+            print(f"  INVALID {t['task_id']}: {detail}")
+        if len(invalid) > 20:
+            print(f"  ... and {len(invalid) - 20} more invalid checkouts")
+        if missing or invalid:
+            raise SystemExit(1)
         return
+    if invalid:
+        print("Refusing to overwrite or reset existing directories:")
+        for t, detail in invalid[:20]:
+            print(f"  {t['task_id']}: {detail}")
+        print("Choose a fresh --root when relocating the frozen task files, or "
+              "move the listed directories aside, then rerun this command.")
+        raise SystemExit(1)
     if not missing:
         print("nothing to do")
         return

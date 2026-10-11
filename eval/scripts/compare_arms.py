@@ -20,7 +20,7 @@ Prints, for the arms given (paired on their common task_ids):
   5. Tool-call mix per arm (where the turns/cost actually go).
   6. Outlier flag: any task whose cost is >2.5x that arm's own median — so a
      single volatile run doesn't get silently averaged into a headline number
-     unnoticed (see project_fusion_cost_diagnosis memory for why this matters).
+     unnoticed; the released diagnostics showed that this can change conclusions.
 
 Reads run JSONs from eval/results/agent/<tag>/*.json. Needs the source dataset
 (for `query`/`gold_fqns`, not stored in the run JSON) — defaults to the dataset

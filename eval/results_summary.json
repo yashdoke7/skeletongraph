@@ -1004,5 +1004,17 @@
     2
    ]
   }
- }
+ },
+ "power_sensitivity": [
+  {
+   "discordance": 0.12,
+   "power_net_8pp": 0.5636115030876476,
+   "power_net_10pp": 0.8282491980863357
+  },
+  {
+   "discordance": 0.16,
+   "power_net_8pp": 0.4362887522699838,
+   "power_net_10pp": 0.6604225481143542
+  }
+ ]
 }

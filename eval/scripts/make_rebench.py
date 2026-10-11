@@ -1,23 +1,20 @@
-"""One command to build a DECONTAMINATED SWE-rebench dataset that drops into
-both existing harnesses (Claude Code + NIM react-loop) unchanged.
+"""Build a new SWE-rebench sample for a future experiment.
+
+This is a provenance/convenience utility, not the paper-reproduction entry
+point. The upstream dataset can change as monthly splits are added. To reproduce
+the paper, use the committed frozen JSONL and `prepare_frozen_repos.py`.
 
 Why this exists
 ---------------
-SWE-bench Verified is saturated by memorization: in our own nemotron_v2 run the
-`none` arm — no code access at all — scored 44% against the best retrieval
-arm's 45%. Retrieval is worth ~1 point there, so pass@1 on Verified simply
-cannot measure retrieval quality. The cause is that Verified is 12 FAMOUS repos
-(django/astropy/sympy/...) the model half-knows.
-
-SWE-rebench (Nebius) fixes both halves of that:
-  - 3,400+ Python repos instead of 12 -> the model has no memorized prior
-  - monthly splits, so you can take only months that POSTDATE a model cutoff
+SWE-rebench (Nebius) provides:
+  - a wider repository population than SWE-bench Verified
+  - monthly splits, allowing tasks to be selected by creation date
   - prebuilt Docker images (namespace `swerebench`) -> real pass@1 verification
   - SWE-bench-compatible schema -> our make_dataset.py already understands it
 
 Usage
 -----
-    # default: post-Jan-2026 months (decontaminated for Sonnet), 100 tasks
+    # historical defaults used to construct the frozen sample, 100 tasks
     python -m eval.scripts.make_rebench
 
     # explicit control
@@ -52,9 +49,10 @@ import sys
 from pathlib import Path
 
 DATASET = "nebius/SWE-rebench-leaderboard"
-# Anything strictly after a model's training cutoff is uncontaminated for it.
-# Sonnet's cutoff is Jan 2026, so Feb/Mar 2026 are clean; adjust as new months
-# land (--list-splits shows what exists) or as you evaluate other models.
+# Historical split/date defaults used when the frozen sample was constructed.
+# Dates reduce direct training-set overlap only when the evaluated model's data
+# boundary is independently known; they are not by themselves proof of absence
+# of all benchmark familiarity or provider-side data access.
 DEFAULT_SPLITS = "2026_02,2026_03"
 DEFAULT_SINCE = "2026-02-01"
 
@@ -80,8 +78,7 @@ def main() -> None:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--n", type=int, default=100)
     ap.add_argument("--splits", default=DEFAULT_SPLITS,
-                    help=f"comma-separated monthly splits (default: {DEFAULT_SPLITS} "
-                         "= post-Jan-2026, decontaminated for Sonnet)")
+                    help=f"comma-separated monthly splits (default: {DEFAULT_SPLITS})")
     ap.add_argument("--since", default=DEFAULT_SINCE,
                     help="drop instances created before this date (belt-and-braces "
                          "on top of --splits; set '' to disable)")
@@ -107,7 +104,7 @@ def main() -> None:
     if args.since:
         cmd += ["--since", args.since]
 
-    print("Building decontaminated SWE-rebench dataset")
+    print("Building a new SWE-rebench sample (not the frozen paper panel)")
     print(f"  dataset : {DATASET}")
     print(f"  splits  : {args.splits}   (since >= {args.since or 'n/a'})")
     print(f"  n       : {args.n}")
