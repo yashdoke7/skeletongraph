@@ -808,6 +808,26 @@ def extract_patch(repo: Path) -> str:
 
 # ── run Claude Code headless ─────────────────────────────────────────────────
 
+_TMP_REF = re.compile(r"/tmp/([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def _clean_agent_tmp(raw: str) -> None:
+    """Delete the host /tmp entries a run's commands named, so the next run (the
+    other arm of the same task included) cannot read its scratch files. Git Bash
+    mounts /tmp at the shared %TEMP%, which cannot be redirected per process."""
+    names = set(_TMP_REF.findall(raw.replace("\\\\", "/")))
+    base = Path(tempfile.gettempdir())
+    for n in names - {"sg_envrun_bin", "claude"}:
+        p = base / n
+        try:
+            if p.is_dir() and not p.is_symlink():
+                shutil.rmtree(p, ignore_errors=True)
+            elif p.exists():
+                p.unlink()
+        except OSError:
+            pass
+
+
 def run_claude(repo: Path, issue: str, model: str, timeout: int,
                arm: str = ARM_SG, disallow_grep: bool = False,
                body_top: int = 0, envrun_container: str | None = None) -> dict:
@@ -908,6 +928,19 @@ def run_claude(repo: Path, issue: str, model: str, timeout: int,
         env["ENVRUN_CONTAINER"] = envrun_container
         env["ENVRUN_REPO"] = str(repo)
         env["PATH"] = _envrun_bin() + os.pathsep + env.get("PATH", "")
+        # With a test environment agents explore longer, and some reached for the
+        # network from Bash (`pip download` of a later release, `curl` of the
+        # upstream commit). Route every shell client through a dead proxy; Claude
+        # Code's own API hosts are exempted via NO_PROXY. Models load from cache.
+        dead = "http://127.0.0.1:9"
+        own = ("anthropic.com,.anthropic.com,claude.ai,.claude.ai,claude.com,"
+               ".claude.com,localhost,127.0.0.1")
+        for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                  "http_proxy", "https_proxy", "all_proxy"):
+            env[k] = dead
+        env["NO_PROXY"] = env["no_proxy"] = own
+        env["PIP_NO_INDEX"] = "1"
+        env["HF_HUB_OFFLINE"] = env["TRANSFORMERS_OFFLINE"] = "1"
     denied = ["WebSearch", "WebFetch"]
     if disallow_grep:
         denied += ["Grep", "Glob"]
@@ -921,6 +954,9 @@ def run_claude(repo: Path, issue: str, model: str, timeout: int,
     except subprocess.TimeoutExpired as e:
         raw = (e.stdout or "") if isinstance(e.stdout, str) else ""
         exit_code, timed_out = -1, True
+    finally:
+        if envrun_container:
+            _clean_agent_tmp(raw if "raw" in locals() else "")
 
     objs = []
     for line in raw.splitlines():
@@ -946,6 +982,9 @@ def run_claude(repo: Path, issue: str, model: str, timeout: int,
 _NET_CMD = re.compile(r"\b(curl|wget|Invoke-WebRequest|iwr|Invoke-RestMethod|irm)\b|"
                       r"git\s+(fetch|pull|clone|ls-remote)|pip\s+(download|install)", re.I)
 _URL = re.compile(r"https?://", re.I)
+# Package-manager fetches name no URL but still reach the network.
+_PKG_FETCH = re.compile(r"\b(pip3?|uv\s+pip|python\s+-m\s+pip)\s+(download|install|index)\b|"
+                        r"\bconda\s+install\b|\bnpm\s+(install|view|pack)\b", re.I)
 _GIT_DIG = re.compile(r"git\s+(fsck|cat-file|reflog|stash\s+(show|list|apply|pop))|"
                       r"lost-found|unreachable|dangling", re.I)
 
@@ -973,7 +1012,7 @@ def _leak_flags(objs: list) -> list:
             if name != "Bash":
                 continue
             cmd = str(inp.get("command", ""))
-            if _NET_CMD.search(cmd) and _URL.search(cmd):
+            if (_NET_CMD.search(cmd) and _URL.search(cmd)) or _PKG_FETCH.search(cmd):
                 flags.append(f"bash network: {cmd[:200]}")
             elif _GIT_DIG.search(cmd):
                 flags.append(f"bash git-dig: {cmd[:200]}")
