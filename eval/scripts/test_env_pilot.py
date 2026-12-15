@@ -16,8 +16,8 @@ import statistics as st
 from pathlib import Path
 
 from eval.scripts import funnel_strict as fs
-from eval.scripts.paper_analysis import (EXEC, ROOT, STAGE_NAMES, behaviour, funnel_stages,
-                                         load, mcnemar, tokens)
+from eval.scripts.paper_analysis import (EXEC, ROOT, STAGE_NAMES, behaviour, boot_ratio,
+                                         funnel_stages, load, mcnemar, pct, tokens)
 
 REPO = Path(__file__).resolve().parents[2]
 TASKS = REPO / "eval" / "datasets" / "pilot30_verified.txt"
@@ -56,7 +56,25 @@ def arm_summary(tag: str, recs: dict, tasks: list) -> dict:
     beh = [behaviour(ROOT / tag / "_claude_transcripts" / (recs[t]["run_id"] + ".jsonl"))
            for t in tasks]
     n = len(tasks)
+    cost = [recs[t].get("imputed_cost") or 0.0 for t in tasks]
+    tok = [tokens(recs[t]) for t in tasks]
+    gold_turn = [fs.claude_content_turn(tag, recs[t]) for t in tasks]
+    reached = [x for x in gold_turn if x is not None]
+    solved = sum(bool(recs[t]["resolved"]) for t in tasks)
     return {
+        "cost": {"mean": round(st.mean(cost), 3), "median": round(st.median(cost), 3),
+                 "p90": round(pct(cost, 0.9), 3), "max": round(max(cost), 3),
+                 "total": round(sum(cost), 2),
+                 "per_solve": round(sum(cost) / solved, 3) if solved else None},
+        "tokens": {"median": round(st.median(tok)), "p90": round(pct(tok, 0.9)),
+                   "max": round(max(tok))},
+        "output_tokens_mean": round(st.mean(recs[t].get("billed_output") or 0 for t in tasks)),
+        "peak_context_mean": round(st.mean(recs[t].get("peak_context_tokens") or 0 for t in tasks)),
+        "wall_s": {"median": round(st.median(recs[t].get("wall_s") or 0 for t in tasks), 1),
+                   "p90": round(pct([recs[t].get("wall_s") or 0 for t in tasks], 0.9), 1)},
+        "calls_to_gold_code": {"median": st.median(reached) if reached else None,
+                               "within_3": sum(x < 3 for x in reached)},
+        "tool_calls_mean": round(st.mean(recs[t].get("n_tool_calls") or 0 for t in tasks), 1),
         "funnel": {name: round(100 * sum(bool(s[i]) for s in stages) / n, 1)
                    for i, name in enumerate(STAGE_NAMES)},
         "gold_code_before_first_code_run": round(100 * read_first / n, 1),
@@ -75,8 +93,17 @@ def condition(pairs, tasks: list) -> dict:
          and A[t].get("resolved") is not None and B[t].get("resolved") is not None]
     g = sum(1 for t in c if B[t]["resolved"] and not A[t]["resolved"])
     l = sum(1 for t in c if A[t]["resolved"] and not B[t]["resolved"])
+    def paired(key):
+        pairs = [(key(A[t]), key(B[t])) for t in c]
+        a, b = st.mean(x for x, _ in pairs), st.mean(y for _, y in pairs)
+        lo, hi = boot_ratio(pairs)
+        return {"change_pct": round((b - a) / a * 100, 1) if a else None,
+                "ci95": [round(lo, 1), round(hi, 1)]}
     return {"n": len(c), "built_in": arm_summary(ta, A, c), "retriever": arm_summary(tb, B, c),
-            "retriever_vs_built_in": {"gained": g, "lost": l, "p": round(mcnemar(g, l), 3)},
+            "retriever_vs_built_in": {"gained": g, "lost": l, "p": round(mcnemar(g, l), 3),
+                                      "cost": paired(lambda d: d.get("imputed_cost") or 0.0),
+                                      "tokens": paired(tokens),
+                                      "wall_s": paired(lambda d: d.get("wall_s") or 0.0)},
             "tasks": c}
 
 
@@ -96,8 +123,15 @@ def main() -> None:
              and B.get(t, {}).get("resolved") is not None]
         g = sum(1 for t in c if B[t]["resolved"] and not A[t]["resolved"])
         l = sum(1 for t in c if A[t]["resolved"] and not B[t]["resolved"])
-        report[f"{label}_test_env_vs_no_test"] = {"n": len(c), "gained": g, "lost": l,
-                                                  "p": round(mcnemar(g, l), 3)}
+        row = {"n": len(c), "gained": g, "lost": l, "p": round(mcnemar(g, l), 3)}
+        for name, key in (("cost", lambda d: d.get("imputed_cost") or 0.0), ("tokens", tokens)):
+            pairs = [(key(A[t]), key(B[t])) for t in c]
+            a, b = st.mean(x for x, _ in pairs), st.mean(y for _, y in pairs)
+            lo, hi = boot_ratio(pairs)
+            row[name] = {"no_test_mean": round(a, 3), "test_env_mean": round(b, 3),
+                         "change_pct": round((b - a) / a * 100, 1) if a else None,
+                         "ci95": [round(lo, 1), round(hi, 1)]}
+        report[f"{label}_test_env_vs_no_test"] = row
     for k in ("no_test", "test_env"):
         r = report[k]
         print(f"\n{k}  (n={r['n']})")
@@ -108,6 +142,8 @@ def main() -> None:
                   f"(after edit {s['ran_code_after_edit']:>2})  tokens {s['tokens_mean']:>9,}  "
                   f"turns {s['turns_mean']}")
             print("             funnel " + "  ".join(f"{v:>5}" for v in s["funnel"].values()))
+            print(f"             cost {s['cost']}  wall {s['wall_s']}  "
+                  f"to-gold {s['calls_to_gold_code']}  peak ctx {s['peak_context_mean']:,}")
         print(f"  retriever vs built-in: {r['retriever_vs_built_in']}")
     for label in ("built_in", "retriever"):
         print(f"{label} with vs without test env: {report[f'{label}_test_env_vs_no_test']}")
