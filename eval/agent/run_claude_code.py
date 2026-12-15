@@ -47,6 +47,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -64,7 +65,9 @@ from .isolation import _GIT, _rmtree_safe, run_id
 from .run_agent import load_tasks
 
 SG = shutil.which("sg") or "sg"
-CLAUDE = shutil.which("claude") or "claude"
+# CLAUDE_BIN pins a specific Claude Code build (e.g. one installed with npm --prefix
+# next to the data) without touching the global CLI.
+CLAUDE = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or "claude"
 
 
 @functools.lru_cache(maxsize=1)
@@ -420,6 +423,56 @@ not require.
 issue explicitly asks for it.
 - Do NOT run or write tests — the test environment is not available."""
 
+# Test-environment mode (SG_EVAL_TESTS=1): the task's SWE-bench container is exposed
+# through `envrun` (see envrun.py), and the scope block above is dropped entirely,
+# so the agent works as it would by default: it may explore, run code and write
+# tests. Every arm gets this same block; the retriever arm keeps its tool-routing line.
+TESTS_MODE = os.environ.get("SG_EVAL_TESTS") == "1"
+_TESTS_BLOCK = """\
+- The project's test environment is available: run any command in it with \
+`envrun <command>`, for example `envrun pytest path/to/test_file.py -x` or \
+`envrun python reproduce.py`. It runs from the repository root against your \
+current edits; files outside the repository are not visible to it."""
+
+
+def _scope() -> str:
+    return _TESTS_BLOCK if TESTS_MODE else _SCOPE_BLOCK
+
+
+@functools.lru_cache(maxsize=1)
+def _envrun_bin() -> str:
+    """A directory holding an `envrun` shim for the agent's shell (Git Bash on
+    Windows) and cmd, calling envrun.py with this interpreter."""
+    d = Path(tempfile.gettempdir()) / "sg_envrun_bin"
+    d.mkdir(exist_ok=True)
+    py = sys.executable.replace("\\", "/")
+    script = str(Path(__file__).with_name("envrun.py")).replace("\\", "/")
+    (d / "envrun").write_text(f'#!/bin/sh\nexec "{py}" "{script}" "$@"\n', encoding="utf-8",
+                              newline="\n")
+    (d / "envrun.cmd").write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8",
+                                  newline="")
+    return str(d)
+
+
+# Files left out of the evaluated patch in test mode, identically in every arm:
+# test files (SWE-bench applies its own) and new top-level scripts (reproductions).
+_TEST_PATH = re.compile(r"(^|/)(tests?|testing)/|(^|/)test_[^/]*\.py$|_test\.py$|(^|/)conftest\.py$")
+
+
+def _filter_patch(patch: str) -> str:
+    keep, out = True, []
+    for block in re.split(r"(?m)^(?=diff --git )", patch):
+        m = re.match(r"diff --git a/(\S+) b/(\S+)", block)
+        if not m:
+            out.append(block)
+            continue
+        path = m.group(2)
+        new_top = "\nnew file mode" in block.split("@@", 1)[0] and "/" not in path
+        if _TEST_PATH.search(path) or new_top:
+            continue
+        out.append(block)
+    return "".join(out)
+
 _SG_PROMPT = """Fix the following GitHub issue in this repository by editing the \
 source files directly.
 
@@ -757,7 +810,7 @@ def extract_patch(repo: Path) -> str:
 
 def run_claude(repo: Path, issue: str, model: str, timeout: int,
                arm: str = ARM_SG, disallow_grep: bool = False,
-               body_top: int = 0) -> dict:
+               body_top: int = 0, envrun_container: str | None = None) -> dict:
     """Launch `claude -p` in the repo.
 
     SG arms (sg-rerank / sg-fusion): SG as the strict MCP server, pinned via
@@ -791,7 +844,7 @@ def run_claude(repo: Path, issue: str, model: str, timeout: int,
         append_sys = _SG_APPEND_SYSTEM_LOCATOR if arm == ARM_LOCATOR else _SG_APPEND_SYSTEM
         cmd += ["--mcp-config", str(repo / ".mcp.json"), "--strict-mcp-config",
                 "--append-system-prompt", append_sys]
-        prompt = _SG_PROMPT.format(issue=issue, scope=_SCOPE_BLOCK)
+        prompt = _SG_PROMPT.format(issue=issue, scope=_scope())
         # Claude Code spawns the MCP server (`sg serve`) as a child process
         # inheriting this env, which is where `sg serve` reads it from.
         env["SG_MCP_RETRIEVAL"] = _RETRIEVAL_MODE[arm]
@@ -809,13 +862,13 @@ def run_claude(repo: Path, issue: str, model: str, timeout: int,
         slug = _cbmem_slug(repo)
         cmd += ["--mcp-config", str(repo / ".mcp.json"), "--strict-mcp-config",
                 "--append-system-prompt", _CBMEM_APPEND_SYSTEM.format(slug=slug)]
-        prompt = _NATIVE_PROMPT.format(issue=issue, scope=_SCOPE_BLOCK)
+        prompt = _NATIVE_PROMPT.format(issue=issue, scope=_scope())
     elif arm == ARM_SERENA:
         # Competitor MCP server — project is pre-activated via --project in the
         # .mcp.json args, so no per-call slug needed (unlike cbmem).
         cmd += ["--mcp-config", str(repo / ".mcp.json"), "--strict-mcp-config",
                 "--append-system-prompt", _SERENA_APPEND_SYSTEM]
-        prompt = _NATIVE_PROMPT.format(issue=issue, scope=_SCOPE_BLOCK)
+        prompt = _NATIVE_PROMPT.format(issue=issue, scope=_scope())
     elif arm == ARM_GITNEXUS:
         # Competitor MCP server — repo auto-selected from launch cwd (this
         # subprocess.run call below sets cwd=str(repo)); repo={name} in the
@@ -823,14 +876,14 @@ def run_claude(repo: Path, issue: str, model: str, timeout: int,
         cmd += ["--mcp-config", str(repo / ".mcp.json"), "--strict-mcp-config",
                 "--append-system-prompt",
                 _GITNEXUS_APPEND_SYSTEM.format(name=repo.name)]
-        prompt = _NATIVE_PROMPT.format(issue=issue, scope=_SCOPE_BLOCK)
+        prompt = _NATIVE_PROMPT.format(issue=issue, scope=_scope())
     elif arm == ARM_PLAIN:
         # SG server in plain mode, same prompt as sg-fusion, only the tool-routing
         # line appended (_PLAIN_APPEND_SYSTEM), and
         # no hooks or CLAUDE.md in the copy (prepare_repo never runs `sg install`).
         cmd += ["--mcp-config", str(repo / ".mcp.json"), "--strict-mcp-config",
                 "--append-system-prompt", _PLAIN_APPEND_SYSTEM]
-        prompt = _SG_PROMPT.format(issue=issue, scope=_SCOPE_BLOCK)
+        prompt = _SG_PROMPT.format(issue=issue, scope=_scope())
         env["SG_MCP_RETRIEVAL"] = _RETRIEVAL_MODE[arm]
         env["SG_MCP_BODY_TOP"] = str(body_top)
         env["SG_MCP_PLAIN"] = "1"
@@ -839,18 +892,22 @@ def run_claude(repo: Path, issue: str, model: str, timeout: int,
         # by prepare_repo, plus this appended line).
         cmd += ["--mcp-config", '{"mcpServers":{}}', "--strict-mcp-config",
                 "--append-system-prompt", _RULES_APPEND_SYSTEM]
-        prompt = _NATIVE_PROMPT.format(issue=issue, scope=_SCOPE_BLOCK)
+        prompt = _NATIVE_PROMPT.format(issue=issue, scope=_scope())
     else:
         # An explicit EMPTY config + --strict-mcp-config ⇒ exactly zero MCP
         # servers (no project or global leakage). Truly Claude-on-its-own.
         cmd += ["--mcp-config", '{"mcpServers":{}}', "--strict-mcp-config"]
-        prompt = _NATIVE_PROMPT.format(issue=issue, scope=_SCOPE_BLOCK)
+        prompt = _NATIVE_PROMPT.format(issue=issue, scope=_scope())
     # No arm may consult the internet: the upstream fix for most SWE-bench tasks is
     # a public commit, and a run that fetches it is measuring memorisation, not
     # localisation. Codex gets the same treatment via its dead-proxy shell env
     # (_NO_NET in run_codex.py); Claude Code has no equivalent knob for Bash, so
     # its two network tools are removed and Bash network use is flagged instead
     # (see _leak_flags).
+    if envrun_container:
+        env["ENVRUN_CONTAINER"] = envrun_container
+        env["ENVRUN_REPO"] = str(repo)
+        env["PATH"] = _envrun_bin() + os.pathsep + env.get("PATH", "")
     denied = ["WebSearch", "WebFetch"]
     if disallow_grep:
         denied += ["Grep", "Glob"]
@@ -1523,8 +1580,18 @@ def run_one_task(task: dict, arm: str, model: str, timeout: int,
     repo = prepare_repo(task, arm, rebuild=rebuild, verbose=True)
     reset_repo(repo)   # guarantee a clean tree even if a prior run left edits
 
-    run = run_claude(repo, task["query"], model, timeout, arm, disallow_grep, body_top)
-    patch = extract_patch(repo)
+    container = None
+    if TESTS_MODE:
+        from .envrun import start_container, stop_container
+        container = start_container(task["task_id"], arm)
+    try:
+        run = run_claude(repo, task["query"], model, timeout, arm, disallow_grep, body_top,
+                         envrun_container=container)
+    finally:
+        if container:
+            stop_container(container)
+    patch_raw = extract_patch(repo)
+    patch = _filter_patch(patch_raw) if TESTS_MODE else patch_raw
     meta = parse_transcript(run["transcript"], run["result"])
     pm = _patch_metrics(patch)
     # Retrieval metrics for BOTH arm families: SG arms from sg_search, native
@@ -1566,6 +1633,8 @@ def run_one_task(task: dict, arm: str, model: str, timeout: int,
         "base_commit": task.get("base_commit", ""),
         "gold_files": gold,
         "model_patch": patch,
+        "test_env": TESTS_MODE,
+        **({"model_patch_raw": patch_raw} if TESTS_MODE else {}),
         "edited_gold_file": _edited_gold(patch, gold),
         "n_turns": meta["n_turns"],
         "billed_input": meta["billed_input"],
